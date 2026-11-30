@@ -441,8 +441,16 @@ export function useAdminPlans() {
     queryKey: ["admin-plans"],
     queryFn: async () => {
       if (!isMockMode()) {
-        const { data, error } = await supabase.from("plans").select("*");
-        if (error) throw error;
+        const [plansRes, profilesRes] = await Promise.all([
+          supabase.from("plans").select("*"),
+          // Alunos com acesso em vigor, para contar assinantes por plano.
+          supabase.from("profiles").select("plan_name").eq("status", "ativo").eq("role", "user"),
+        ]);
+        if (plansRes.error) throw plansRes.error;
+        if (profilesRes.error) throw profilesRes.error;
+        const counts = new Map<string, number>();
+        (profilesRes.data ?? []).forEach((u) => counts.set(u.plan_name, (counts.get(u.plan_name) ?? 0) + 1));
+        const data = plansRes.data;
         return (data ?? []).map((p) => ({
           id:          p.id,
           name:        p.name,
@@ -452,7 +460,7 @@ export function useAdminPlans() {
           active:      p.active,
           categories:  p.categories ?? [],
           max_level:   p.max_level as "Iniciante" | "Intermediário" | "Avançado",
-          users_count: 0,
+          users_count: counts.get(p.name) ?? 0,
         }));
       }
       return mockPlans.map(toPlan);
